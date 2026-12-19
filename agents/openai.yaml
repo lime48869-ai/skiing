@@ -1,4 +1,4 @@
 interface:
   display_name: "滑雪写真"
-  short_description: "从随拍制作自然滑雪写真，逐张核查脸型、头肩、雪具和光影"
-  default_prompt: "请用 $skiing 将雪场随拍处理成自然写真，保留本人特征，逐张保存并复核。"
+  short_description: "按单双板选动作，编排九宫格，逐张检查本人特征、头肩与雪具"
+  default_prompt: "请用 $skiing 读取我的雪场原片，按装备推荐适合的动作，先做一张样片并复核脸型、受力和雪具。"
