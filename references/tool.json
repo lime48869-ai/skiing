@@ -1,0 +1,21 @@
+{
+  "type": "function",
+  "function": {
+    "name": "prepare_ski_frame",
+    "description": "为已绑定的订单准备当前允许的下一格。先选中心格 5，其余按 1、2、3、4、6、7、8、9 顺序。没有审核结果时等待。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9
+        }
+      },
+      "required": [
+        "slot"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
