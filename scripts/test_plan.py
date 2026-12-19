@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from plan import LAYOUTS, load_cards, select
+from plan import LAYOUTS, load_cards, select, single_prompt
 
 
 class PoseTests(unittest.TestCase):
@@ -43,6 +43,32 @@ class PoseTests(unittest.TestCase):
                 p.write_text(content, encoding="utf-8")
                 with self.assertRaises(ValueError):
                     load_cards(p)
+
+    def test_one_prompt_per_action(self):
+        for code in ("B07", "B09", "S04", "S09", "C01"):
+            gear = "ski" if code.startswith("S") else "board"
+            shots = select(self.cards, gear, [code], True)
+            lock = "仅本地记录的参考来源与衣饰"
+            text = single_prompt(shots, gear, lock, True)
+            self.assertIn(lock, text)
+            self.assertIn(shots[0].pose, text)
+            self.assertNotIn(shots[0].reject, text)
+            for other in self.cards.values():
+                if other.code != code:
+                    self.assertNotIn(other.pose, text)
+
+    def test_prompt_conflicts(self):
+        b09 = [self.cards["B09"]]
+        self.assertNotEqual(single_prompt(b09, "board", "x", view="deck"),
+                            single_prompt(b09, "board", "x", view="edge"))
+        with self.assertRaises(ValueError):
+            single_prompt(b09, "board", "  ")
+        with self.assertRaises(ValueError):
+            single_prompt(b09 * 9, "board", "x")
+        with self.assertRaises(ValueError):
+            single_prompt([self.cards["C04"]], "board", "x", True)
+        with self.assertRaises(ValueError):
+            single_prompt([self.cards["S09"]], "ski", "x", view="edge")
 
 
 if __name__ == "__main__":

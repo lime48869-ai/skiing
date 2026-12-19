@@ -73,6 +73,36 @@ def brief(c):
     return "\n".join(lines)
 
 
+def single_prompt(shots, gear, lock, blue_sky=False, view=None):
+    """Render only the requested frame. Keep review notes out of the model input."""
+    if len(shots) != 1 or not lock.strip():
+        raise ValueError("单张提示词需一个编号和非空的 --lock 保持项文件")
+    c = shots[0]
+    if view and (c.code != "B09" or view not in ("deck", "edge")):
+        raise ValueError("--view 仅供 B09 选择 deck 或 edge")
+    if blue_sky and c.code == "C04":
+        raise ValueError("夜场动作不能同时指定蓝天日照")
+    parts = [
+        "仅输出一张独立的 3∶4 竖幅摄影作品。以原片为身份依据，造型参考只用服饰与器材，机位参考只取构图和光影。",
+        lock.strip(),
+        "保留脸宽、眼线至下巴比例、自然肤质及笑纹。围脖包住颈根，头随肩转。按可见性保留服饰侧别和原有标记。",
+        "沿用同一块单板。" if gear == "board" else "沿用同一对双板。",
+        c.pose, c.camera,
+    ]
+    if blue_sky:
+        parts.append("钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影。")
+    if c.action == "滑行":
+        parts.append("扣好头盔，雪镜覆眼。衣料顺风，雪粒从受力刃后方散开，留出固定器和靴子的轮廓。")
+    if c.code == "B09":
+        if view == "deck":
+            parts.append("镜头稍高看板面。两处扣座、板头图案与尾标始终在同一面，可见图案随透视缩短。")
+        else:
+            parts.append("从脚尖侧贴雪仰拍后刃转弯。远侧后刃切雪，近侧前刃抬起，露出连续板底，正面图案自然隐去。坡面沿两靴下方的受力刃形成连续浅沟和接触影，只有板端自然翘起。")
+    if c.code == "B07":
+        parts.append("板底按已知资料呈现，未知时按本组约定处理。双手露出握点，近侧手指绕到板后。")
+    return "\n".join(parts)
+
+
 def main():
     p = argparse.ArgumentParser(description="按雪具查询动作、输出单张或九宫格拍摄计划")
     p.add_argument("--gear", choices=GEAR, required=True)
@@ -82,7 +112,14 @@ def main():
     g.add_argument("--ids", nargs="+", metavar="ID", help="一张或按格位指定九张")
     p.add_argument("--motion", action="store_true", help="允许滑行，九宫格使用运动版")
     p.add_argument("--lock", type=Path, help="本地 UTF-8 人物、装备、场景保持项")
+    p.add_argument("--prompt", action="store_true", help="用一张卡与保持项输出生图提示词")
+    p.add_argument("--blue-sky", action="store_true", help="采用蓝天低林线风格")
+    p.add_argument("--view", choices=("deck", "edge"), help="B09 板面或立刃视角，默认立刃")
     args = p.parse_args()
+    if args.prompt and not args.ids:
+        p.error("--prompt 只能配合 --ids 指定单张")
+    if (args.view or args.blue_sky) and not args.prompt:
+        p.error("镜头或光线参数需要 --prompt")
     try:
         cards = load_cards()
         if args.list:
@@ -96,6 +133,9 @@ def main():
         lock = args.lock.read_text(encoding="utf-8-sig").strip() if args.lock else ""
         if args.lock and not lock:
             raise ValueError("保持项文件为空")
+        if args.prompt:
+            print(single_prompt(shots, args.gear, lock, args.blue_sky, args.view))
+            return
     except (ValueError, OSError) as exc:
         p.error(str(exc))
     gear = "单板，一块板、两处固定器" if args.gear == "board" else "双板，两支板各配一套固定器"

@@ -36,6 +36,17 @@ python scripts/plan.py --gear board --grid --motion
 
 可给 `--ids` 传九个互异编号，顺序为从左至右、从上到下。可加 `--lock local/lock.txt` 读入本地 UTF-8 保持项。文字计划含用户资料时只落在本地。每张取公共保持项和当前卡，补齐可观察的原片特征、场景与尺寸后再出图。
 
+### 单张提示词与复核
+
+出图前读 [提示词与审核指南](references/prompting.md)。先按原片写本地保持项，写明谁提供身份、哪些图只提供造型和镜头，明确本张的视线、嘴部状态与装备可见面。逐张保留实际使用的提示词和参考图顺序。完成后按指南核对原片、同组造型和卡片退回条件，审核结论不能由导出脚本代替。
+
+`--prompt` 配一个动作和非空的本地保持项即可输出单张提示词。下例采用蓝天日光和后刃侧视，单板若需看图案改用 `--view deck`。无换光授权则省略 `--blue-sky`。这两个视角只供 B09 使用。
+
+```text
+python scripts/plan.py --gear board --ids B09 --motion --prompt --view edge --blue-sky --lock local/lock.txt
+python scripts/plan.py --gear ski --ids S09 --motion --prompt --lock local/lock.txt
+```
+
 ## 顺序执行
 
 - 多张时先用 [批次模板](references/progress-template.md) 建进度表，按编号记录来源、主体、验证点、状态、尺寸、文件和遗留问题。每次仅处理当前编号，完成保存、回读、目视复核和写表才开始下一张。恢复时核验已有文件，跳过已复核项。额度不足则停在当前编号，记录已有结果和下一步。
