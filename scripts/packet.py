@@ -5,6 +5,7 @@ import subprocess
 from hashlib import sha256
 from pathlib import Path
 
+from continuity import review_targets, shot_rules, validate_board, validate_group
 from plan import LAYOUTS, MOTION_LAYOUTS, TEMPLATES, load_cards, select, single_prompt
 from portrait import PROFILES as PORTRAIT_PROFILES
 from portrait import validate_portrait
@@ -221,7 +222,11 @@ def _prepare(order, accepted, requested, root):
             k not in ids or not isinstance(v, str) or not v.strip() for k, v in mapping.items()
         ):
             raise ValueError(f"{key} 需要本套餐内的动作名和非空字符串")
+    validate_board(order, ids, obscured)
+    board = order.get("board_profile")
     refs = check_sources(order, ref, root)
+    if board:
+        refs[2]["role"] = "全身原片，取体型和衣物厚度，新增装备按本组设定"
     primary_face_sha = refs[0]["sha256"]
 
     if order.get("outfit"):
@@ -239,6 +244,8 @@ def _prepare(order, accepted, requested, root):
               "planner": rule_digest(Path(__file__).with_name("plan.py")),
               "builder": rule_digest(Path(__file__)),
               "uploads": rule_digest(Path(__file__).with_name("uploads.mjs"))}
+    config["continuity"] = rule_digest(Path(__file__).with_name("continuity.py"))
+    config["series_rules"] = rule_digest(Path(__file__).with_name("series.py"))
     if profiles:
         config["screen"] = rule_digest(Path(__file__).with_name("screen.py"))
     if portraits:
@@ -256,12 +263,20 @@ def _prepare(order, accepted, requested, root):
             raise ValueError("入选图与参考图或其他格完全重复")
         seen.add(approved["sha256"])
         code = ids[sequence[n] - 1]
+        if board:
+            observations = record.get("observations")
+            expected = review_targets(cards[code], shot_rules(cards[code], board), template)
+            if (not isinstance(observations, dict) or set(observations) != set(expected)
+                    or any(not isinstance(v, str) or not v.strip() for v in observations.values())):
+                raise ValueError("缺少本格逐项审片记录")
         validate_screen(record, code, profiles.get(code))
         validate_portrait(record, portraits.get(code), primary_face_sha)
         validate_vlm_audit(record, code, require_vlm, obscured)
         if n == 0 and total == 9:
             refs.append(approved)
     if requested is None:
+        if board and total == 9:
+            validate_group(accepted)
         return {"status": "records_verified", "series": series, "slots": sequence}
     slot = sequence[i]
     card = select(cards, gear, [ids[slot - 1]], allow_motion)[0]
@@ -275,13 +290,22 @@ def _prepare(order, accepted, requested, root):
     lock += "。本组保持项为" + order["lock"].rstrip("。") + "。" + treatment + "不瘦脸、不放大眼睛。"
     if card.code in order.get("directions", {}):
         lock += order["directions"][card.code].rstrip("。")
-    lock += "。三张主图为同一人。图1定正脸和肤质，图2只取侧脸轮廓，忽略图2穿戴；图3定体型、穿戴与板靴。"
+    checks = shot_rules(card, board) if board else {}
+    if board:
+        lock += "三张主图为同一人。侧脸仅取轮廓。"
+        if i:
+            lock += "中心格仅取光向、色调和材质，动作、景别、雪花和佩戴位置以本张描述为准。"
+    else:
+        lock += "。三张主图为同一人。图1定正脸和肤质，图2只取侧脸轮廓，忽略图2穿戴；图3定体型、穿戴与板靴。"
     if order.get("outfit"):
         lock += "仅已授权换装项目以造型图为准，体型仍按图3。"
     if obscured:
         lock += "当前正脸不可验。雪镜全程覆眼，镜头集中于身体和器材，不展露或补绘正脸。"
     prompt = single_prompt([card], gear, lock, order["blue_sky"], template=template)
-    return {"max_references_needed": capacity, "recommend_frontal_reshoot": obscured, "series": series, "slot": slot, "pose": card.code, "template": template,
+    if checks:
+        prompt += "\n" + "".join(checks.values())
+    return {"review_targets": review_targets(card, checks, template),
+            "max_references_needed": capacity, "recommend_frontal_reshoot": obscured, "series": series, "slot": slot, "pose": card.code, "template": template,
             "references": refs,
             "prompt": prompt, "prompt_sha256": sha256(prompt.encode()).hexdigest(),
             "review_only": card.reject, "screen_profile": profiles.get(card.code),

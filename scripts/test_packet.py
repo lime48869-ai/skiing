@@ -6,6 +6,8 @@ import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from binding_view import binding_view, stripe_view
+from continuity import repair, review_key
 from packet import VLM_CHECK_KEYS, build, digest, rule_digest, verify_complete
 from plan import LAYOUTS
 
@@ -91,6 +93,67 @@ class PacketTests(unittest.TestCase):
         (self.root / "original.jpg").write_bytes(png(195))
         with self.assertRaises(ValueError):
             self.packet(1, [record])
+
+    def test_profile_sequence_and_review(self):
+        profile = dict(lead="左", deck="顶部标记", base="底图甲", bindings="双绑带",
+                       goggles="黄镜", rest="盔上")
+        self.order.update(board_profile=profile, layout="series", pose_refs={}, directions={},
+                          template="trendy-wide-snow")
+        history = []
+        for slot in (5, 1, 2, 3, 4, 6, 7, 8, 9):
+            p = self.packet(slot, history)
+            if slot == 5:
+                self.assertIn("底图甲", p["prompt"])
+                self.assertNotIn("顶部标记", p["prompt"])
+                self.assertNotIn("盔上", p["prompt"])
+                self.assertNotIn("底图甲", repair(p, ["goggles"]))
+                for bad in ([], ["x"], ["pose", "pose"], "framing"):
+                    with self.assertRaises(ValueError):
+                        repair(p, bad)
+            if slot in (2, 6, 9):
+                self.assertNotIn("21-24mm", p["prompt"])
+            if slot == 7:
+                self.assertIn("顶部标记", p["prompt"])
+                self.assertNotIn("底图甲", p["prompt"])
+            r = self.reviewed(p)
+            history.append(r)
+            if slot == 5:
+                with self.assertRaisesRegex(ValueError, "逐项"):
+                    self.packet(1, history)
+            r["observations"] = dict.fromkeys(p["review_targets"], "fixture")
+        with self.assertRaisesRegex(ValueError, "当前九图"):
+            verify_complete(self.order, history, self.root)
+        group = dict(key=review_key(history), identity="a", gear="b", motion="c",
+                     scene="d", decision="accepted")
+        history[-1]["group_review"] = group
+        verify_complete(self.order, history, self.root)
+        group["key"] = "old"
+        with self.assertRaisesRegex(ValueError, "当前九图"):
+            verify_complete(self.order, history, self.root)
+
+    def test_profile_projection(self):
+        p = dict(lead="右", deck="顶部标记", base="底图甲", bindings="双绑带",
+                 goggles="黄镜", rest="盔上")
+        self.order.update(board_profile=p, layout="single", pose="B13", pose_refs={}, directions={})
+        upright = self.packet(1)
+        self.assertIn("画面右边", upright["review_targets"]["bindings"])
+        self.assertIn(upright["review_targets"]["bindings"], binding_view(upright))
+        with self.assertRaises(ValueError):
+            stripe_view(upright)
+        self.order["pose"] = "B12"
+        seated = self.packet(1)
+        self.assertIn("板头在画面左", seated["review_targets"]["bindings"])
+        self.assertIn(seated["review_targets"]["surface"], stripe_view(seated))
+        with self.assertRaises(ValueError):
+            binding_view(seated)
+        self.order["directions"] = {"B12": "相反"}
+        with self.assertRaises(ValueError):
+            self.packet(1)
+        self.order["directions"] = {}
+        for bad in ({}, dict(p, rest="x"), dict(p, lead="x"), dict(p, deck="")):
+            self.order["board_profile"] = bad
+            with self.assertRaises(ValueError):
+                self.packet(1)
 
     def test_all_layouts_terminate(self):
         self.order.update(pose_refs={}, directions={})

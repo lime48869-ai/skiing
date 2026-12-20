@@ -14,7 +14,7 @@ FILES = ("scripts/packet.py", "scripts/plan.py", "scripts/screen.py",
 
 def freeze(destination, historical=False):
     snapshot = {}
-    for file in FILES + (() if historical else ("scripts/uploads.mjs",)):
+    for file in FILES + (() if historical else ("scripts/uploads.mjs", "scripts/continuity.py", "scripts/binding_view.py")):
         if historical:
             data = subprocess.check_output(["git", "show", f"{ROUND8}:{file}"], cwd=ROOT)
             # The historical series digest covered working-tree bytes before Git normalization.
@@ -28,7 +28,7 @@ def freeze(destination, historical=False):
         path = destination / file
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(data)
-    manifest = {"revision": ROUND8 if historical else "rules-v2",
+    manifest = {"revision": ROUND8 if historical else "rules-v3",
                 "files": {k: hashlib.sha256(v).hexdigest() for k, v in snapshot.items()}}
     (destination / "runtime.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 

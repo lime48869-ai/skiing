@@ -29,9 +29,9 @@ LAYOUTS = {
 MOTION_LAYOUTS = ("motion", "series")
 TEMPLATES = {
     "magazine-blue": "钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影，克制真实的户外运动杂志刊片质感。",
-    "trendy-wide-snow": "贴雪低机位 21-24mm 广角微仰张力，高饱和深钴蓝晴空，林线压低至肩下，强侧逆硬日光勾出晶莹飞雪颗粒与冷蓝雪影，面部避开超广角边缘。",
-    "dark-grain-cool": "高对比冷冽户外时装质感，硬朗侧逆光刻画雪服褶皱与冷灰蓝雪影，空气中点缀清晰实拍雪粒与细腻胶片颗粒，同时保留暗部衣料与真实肤色层次。",
-    "sunset-glow": "单一低太阳从远方山脊探出并避开头盔，天空由冷蓝渐变至浅金暖色，向光肩缘、发丝与飞雪透亮，前景拉出背光冷蓝长影，严禁叠加第二光源。",
+    "trendy-wide-snow": "深钴蓝通透晴空，远处雪峰与低林线，强侧逆日光勾亮轮廓，雪面反光补脸，饱满色块与冷蓝雪影形成对比，保留高光雪纹和织物细节。",
+    "dark-grain-cool": "高对比冷冽户外时装质感，硬朗侧逆光刻画雪服褶皱与冷灰蓝雪影，细腻胶片颗粒，同时保留暗部衣料与真实肤色层次。",
+    "sunset-glow": "单一低太阳从远方山脊探出并避开头盔，天空由冷蓝渐变至浅金暖色，向光肩缘、发丝与雪面透亮，前景拉出背光冷蓝长影，严禁叠加第二光源。",
 }
 DAYTIME_TEMPLATES = frozenset({"magazine-blue", "trendy-wide-snow", "dark-grain-cool"})
 
@@ -83,6 +83,25 @@ def brief(c):
     return "\n".join(lines)
 
 
+def camera_for(c, template, view):
+    if c.code == "B09" and view == "deck":
+        return "斜前方稍高俯看板面，保留双手和板头，出弯前方留白。"
+    if template == "trendy-wide-snow" and c.code in ("B09", "B13", "S09", "B04"):
+        return c.camera + "21-24mm 广角，脸避开画面边缘，借前景加强纵深。"
+    return c.camera
+
+
+def snow_for(c):
+    if c.action == "步行":
+        return "只有后靴蹬雪处少量松雪，空中清澈。"
+    if c.action == "滑行":
+        return ("雪尘仅在板尾贴地微扬，保持山谷清透。" if c.frame == "环境"
+                else "逆光雪粒从受力刃后方散开，留出固定器和靴子轮廓。")
+    if c.code in ("C03", "B06", "B13"):
+        return ""  # The pose already specifies a source.
+    return "空气清澈静止，只有衣料上零星附雪，不复制其他镜头的雪雾。"
+
+
 def single_prompt(shots, gear, lock, blue_sky=False, view=None, template=None):
     """Render only the requested frame. Keep review notes out of the model input."""
     if len(shots) != 1 or not lock.strip():
@@ -98,8 +117,9 @@ def single_prompt(shots, gear, lock, blue_sky=False, view=None, template=None):
         "仅输出一张独立的 3∶4 竖幅摄影作品。以原片为身份依据，造型参考只用服饰与器材，机位参考只取构图和光影。",
         lock.strip(),
         "保留本人自然肤质、表情纹理、原有体型厚度、近视眼镜（如有）和可见的服饰侧别。头随动作与胸肩协调，保暖内领贴合颈根，下颌有自然投影。",
-        "沿用同一块单板。" if gear == "board" else "沿用同一对双板。",
-        c.pose, c.camera,
+        ("仅拍上身，板靴留在画外。" if c.frame == "近景" else
+         "沿用同一块单板。" if gear == "board" else "沿用同一对双板。"),
+        c.pose, camera_for(c, template, view),
     ]
     if template is not None:
         if c.code == "S12" and template in DAYTIME_TEMPLATES:
@@ -110,8 +130,10 @@ def single_prompt(shots, gear, lock, blue_sky=False, view=None, template=None):
         parts.append("蓝天向山脊处的浅金色渐变，保留冷蓝雪影。")
     elif blue_sky:
         parts.append("钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影。")
+    if snow := snow_for(c):
+        parts.append(snow)
     if c.action == "滑行":
-        parts.append("扣好头盔，雪镜覆眼。衣料顺风，雪粒从受力刃后方散开，留出固定器和靴子的轮廓。")
+        parts.append("扣好头盔，雪镜覆眼，唯一一副雪镜的鼻托贴鼻梁，双眼完全藏在镜片后，盔顶空出。衣料顺风。")
         if gear == "ski":
             parts.append("两手各持一根足长细杖。逐根从握把接到雪篮，未入雪的末端露出篮后的短金属尖。近杖若与雪板投影相交，保持杖杆在前景连续通过。")
         else:

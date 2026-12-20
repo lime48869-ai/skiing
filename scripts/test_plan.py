@@ -72,6 +72,22 @@ class PoseTests(unittest.TestCase):
         self.assertNotIn("双手空出", backlight)
         self.assertNotIn("雪篮", single_prompt([self.cards["B11"]], "board", "原片"))
 
+    def test_style_does_not_override_camera_or_snow(self):
+        for code in ("C01", "C02", "B10", "S10", "S11", "S07", "B03"):
+            c = self.cards[code]
+            text = single_prompt([c], "ski" if code.startswith("S") else "board",
+                                 "保持本人", template="trendy-wide-snow")
+            self.assertIn(c.camera, text)
+            self.assertNotIn("21-24mm", text)
+            self.assertNotIn("贴雪低机位", text)
+        for code in ("B06", "C03", "B13"):
+            text = single_prompt([self.cards[code]], "board", "x", template="trendy-wide-snow")
+            self.assertNotIn("空气清澈静止", text)
+        higher = single_prompt([self.cards["B09"]], "board", "x", view="deck",
+                               template="trendy-wide-snow")
+        self.assertNotIn("低机位", higher)
+        self.assertNotIn("贴雪斜仰", higher)
+
     def test_prompt_conflicts(self):
         b09 = [self.cards["B09"]]
         self.assertNotEqual(single_prompt(b09, "board", "x", view="deck"),
