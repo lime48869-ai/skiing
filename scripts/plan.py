@@ -23,7 +23,10 @@ LAYOUTS = {
     ("board", "motion"): "B10 C01 B05 B02 B09 C02 B03 B06 B04",
     ("ski", "portrait"): "S04 C01 S05 S02 S03 C02 S01 S08 S07",
     ("ski", "motion"): "S10 C01 S03 S02 S09 C02 S04 S05 S07",
+    ("board", "series"): "B11 C01 B05 B02 B09 C02 B03 B06 B10",
+    ("ski", "series"): "S11 C01 S03 S02 S09 C02 S04 S05 S12",
 }
+MOTION_LAYOUTS = ("motion", "series")
 
 
 def load_cards(path=CATALOG):
@@ -89,17 +92,25 @@ def single_prompt(shots, gear, lock, blue_sky=False, view=None):
         "沿用同一块单板。" if gear == "board" else "沿用同一对双板。",
         c.pose, c.camera,
     ]
-    if blue_sky:
+    if blue_sky and c.code == "S12":
+        parts.append("蓝天向山脊处的浅金色渐变，保留冷蓝雪影。")
+    elif blue_sky:
         parts.append("钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影。")
     if c.action == "滑行":
         parts.append("扣好头盔，雪镜覆眼。衣料顺风，雪粒从受力刃后方散开，留出固定器和靴子的轮廓。")
+        if gear == "ski":
+            parts.append("两手各持一根足长细杖。逐根从握把接到雪篮，未入雪的末端露出篮后的短金属尖。近杖若与雪板投影相交，保持杖杆在前景连续通过。")
+        else:
+            parts.append("单板两靴横置，双手空出平衡。依身体侧别保留饰物，换机位仍沿用原领先脚。")
     else:
         parts.append("忽略自拍探头和广角变形。保留脸宽与眼距，按同角度参考还原眼线、鼻底、唇缝和下巴的相对位置。尊重遮挡，勿为露出眉眼压短脸或抬高整颗头。")
     if c.code == "B09":
         if view == "deck":
             parts.append("镜头稍高看板面。两处扣座、板头图案与尾标始终在同一面，可见图案随透视缩短。")
         else:
-            parts.append("从脚尖侧贴雪仰拍后刃转弯。远侧后刃切雪，近侧前刃抬起，露出连续板底，正面图案自然隐去。坡面沿两靴下方的受力刃形成连续浅沟和接触影，只有板端自然翘起。")
+            parts.append("从脚尖侧贴雪斜仰拍后刃转弯。近处圆板头透视放大，尾端向远处收小。远侧后刃切雪，近侧前刃抬起，露出连续板底，正面图案自然隐去。坡面沿两靴下方的受力刃形成连续浅沟和接触影，只有板端自然翘起。")
+    if c.code == "S09":
+        parts.append("让外板承重处向弯外带起一扇飞雪，根部浓密，离刃越远越稀，近镜只留少量失焦雪点。两杖末端与两板尖错开，边缘留余量。")
     if c.code == "B07":
         parts.append("板底按已知资料呈现，未知时按本组约定处理。双手露出握点，近侧手指绕到板后。")
     return "\n".join(parts)
@@ -113,11 +124,14 @@ def main():
     g.add_argument("--grid", action="store_true", help="九宫格，默认无滑行")
     g.add_argument("--ids", nargs="+", metavar="ID", help="一张或按格位指定九张")
     p.add_argument("--motion", action="store_true", help="允许滑行，九宫格使用运动版")
+    p.add_argument("--series", action="store_true", help="与 --grid --motion 同用，安排三格滑行，双板含山脊逆光")
     p.add_argument("--lock", type=Path, help="本地 UTF-8 人物、装备、场景保持项")
     p.add_argument("--prompt", action="store_true", help="用一张卡与保持项输出生图提示词")
     p.add_argument("--blue-sky", action="store_true", help="采用蓝天低林线风格")
     p.add_argument("--view", choices=("deck", "edge"), help="B09 板面或立刃视角，默认立刃")
     args = p.parse_args()
+    if args.series and not (args.grid and args.motion):
+        p.error("--series 需同时使用 --grid --motion")
     if args.prompt and not args.ids:
         p.error("--prompt 只能配合 --ids 指定单张")
     if (args.view or args.blue_sky) and not args.prompt:
@@ -129,7 +143,7 @@ def main():
                 if c.code[0] in (GEAR[args.gear], "C"):
                     print(c.code, c.name, c.action, c.frame)
             return
-        style = "motion" if args.motion else "portrait"
+        style = "series" if args.series else "motion" if args.motion else "portrait"
         codes = args.ids or LAYOUTS[args.gear, style].split()
         shots = select(cards, args.gear, codes, args.motion)
         lock = args.lock.read_text(encoding="utf-8-sig").strip() if args.lock else ""

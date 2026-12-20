@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from plan import LAYOUTS, load_cards, select, single_prompt
+from plan import LAYOUTS, MOTION_LAYOUTS, load_cards, select, single_prompt
 
 
 class PoseTests(unittest.TestCase):
@@ -21,12 +21,13 @@ class PoseTests(unittest.TestCase):
 
     def test_grids(self):
         for gear in ("board", "ski"):
-            for mode in ("portrait", "motion"):
+            for mode in ("portrait", "motion", "series"):
                 ids = LAYOUTS[gear, mode].split()
-                shots = select(self.cards, gear, ids, mode == "motion")
+                shots = select(self.cards, gear, ids, mode in MOTION_LAYOUTS)
                 self.assertEqual(len({s.code for s in shots}), 9)
                 self.assertGreaterEqual(len({s.frame for s in shots}), 3)
-                self.assertEqual(any(s.action == "滑行" for s in shots), mode == "motion")
+                self.assertEqual(sum(s.action == "滑行" for s in shots),
+                                 {"portrait":0, "motion":2, "series":3}[mode])
                 self.assertEqual(shots[4].frame, "全身")
 
     def test_rejections(self):
@@ -45,7 +46,7 @@ class PoseTests(unittest.TestCase):
                     load_cards(p)
 
     def test_one_prompt_per_action(self):
-        for code in ("B07", "B09", "S04", "S09", "C01"):
+        for code in ("B07", "B09", "B11", "S04", "S09", "S11", "S12", "C01"):
             gear = "ski" if code.startswith("S") else "board"
             shots = select(self.cards, gear, [code], True)
             lock = "仅本地记录的参考来源与衣饰"
@@ -56,6 +57,20 @@ class PoseTests(unittest.TestCase):
             for other in self.cards.values():
                 if other.code != code:
                     self.assertNotIn(other.pose, text)
+
+    def test_motion_series(self):
+        for gear, expected in (("board", ["B11", "B09", "B10"]), ("ski", ["S11", "S09", "S12"])):
+            codes = LAYOUTS[gear,"series"].split()
+            self.assertEqual(codes[::4], expected)
+            with self.assertRaises(ValueError):
+                select(self.cards, gear, codes)
+            for code in expected:
+                with self.assertRaises(ValueError):
+                    select(self.cards, "ski" if gear == "board" else "board", [code], True)
+        backlight = single_prompt([self.cards["S12"]], "ski", "原片", True)
+        self.assertNotIn("侧上方日光", backlight)
+        self.assertNotIn("双手空出", backlight)
+        self.assertNotIn("雪篮", single_prompt([self.cards["B11"]], "board", "原片"))
 
     def test_prompt_conflicts(self):
         b09 = [self.cards["B09"]]

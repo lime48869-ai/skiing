@@ -4,7 +4,7 @@ import sys
 from hashlib import sha256
 from pathlib import Path
 
-from plan import LAYOUTS, load_cards, select, single_prompt
+from plan import LAYOUTS, MOTION_LAYOUTS, load_cards, select, single_prompt
 from portrait import PROFILES as PORTRAIT_PROFILES
 from portrait import validate_portrait
 from screen import validate_profiles, validate_screen
@@ -92,7 +92,7 @@ def _prepare(order, accepted, requested, root):
     if requested is None:
         return {"status": "records_verified", "series": series, "slots": sequence}
     slot = sequence[i]
-    card = select(cards, gear, [ids[slot-1]], mode == "motion")[0]
+    card = select(cards, gear, [ids[slot-1]], mode in MOTION_LAYOUTS)[0]
     if card.code in poses:
         refs.append(poses[card.code])
     show = order["beauty"]

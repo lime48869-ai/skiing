@@ -1,4 +1,4 @@
-"""Test server trust boundaries and all four serialized layouts without any network."""
+"""Test server trust boundaries and all serialized layouts without any network."""
 
 import unittest
 from pathlib import Path
