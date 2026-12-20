@@ -10,7 +10,7 @@
 
 ## 本地复现
 
-Python 3.9+ 标准库负责计划，Node 22+ 与 sharp 负责本地像素处理。从技能目录执行 `npm ci`。每个测试订单用独立的非公开文件夹，内含原片、获准使用的造型和动作参考。示例均为示意文件名。
+Python 3.9+ 标准库负责计划，建单和验收还需 Node 22+ 与 sharp 解码原片并查重。从技能目录执行 `npm ci`。每个测试订单用独立的非公开文件夹，内含原片、获准使用的造型和动作参考。示例均为示意文件名。
 
 ```json
 {
@@ -26,7 +26,9 @@ Python 3.9+ 标准库负责计划，Node 22+ 与 sharp 负责本地像素处理�
 }
 ```
 
-兼容说明：原有单图 `"source": "source.jpg"` 保持 100% 向后兼容，可与 `"sources"` 二选一或组合使用；`"template"`、`"face_visibility"`、`"require_vlm_audit"` 均为可选字段。单张压力测试可用 `"layout": "single", "pose": "B04"`（此时仅执行格位 1）；自选九格组合可用 `"layout": "custom", "poses": [...]`。当 `"face_visibility"` 为 `"low_side_profile_only"` 或 `"occluded_or_back"` 时，`packet.py` 自动拦截 `C01`–`C04` 露脸近景卡。当 `"require_vlm_audit": true` 时，审核记录须附带符合 [VLM 审核协议](audit.md) 的 `vlm_audit` 对象。
+正式订单传三张不同的实拍主图和 `face_visibility`。拒绝旧的 `source` 字段。补充照见 [建单要求](intake.md)。`layout: "single"` 仅生成一张，传 pose 并请求格位 1，滑行需显式 `motion: true`。custom 接受九个不同的 poses。motion、series 套餐表示同意滑行，明确禁用则拦截。可用 `require_vlm_audit: true` 启用 [七维检查](audit.md)。上线前确认真实服务端已经配置审核节点。
+
+首格前按引擎容量填写整数 `max_reference_images`。返回 `max_references_needed` 计入主图、补充、造型、对应动作图和后续中心格。单独返修还需为问题版留位，至少四个位置。容量不足换兼容端或转人工，严禁静默截掉照片。图像内容与角色是否匹配依赖可信审核端，服务只检查文件、解码及完全相同的像素。
 
 将此配置放在 `local/job/order.json`，另建 `accepted.json` 初值为 `[]`。保持项、方向和路径由服务端模板或审核员填写，不能直接拼入未经核对的顾客自由文本。档位为原貌、轻修、加强，仅改变肤色与瑕疵处理建议。默认选轻修。对参考质量差或遮挡严重的面部优先补拍，保留原貌。
 
@@ -44,6 +46,12 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 
 重跑时按 5、1、2、3、4、6、7、8、9 串行。每格重新引用原片，其余格附获准中心图作风格参考。系列包含参考文件、计划代码和动作库的散列，版本变化会阻止沿用旧审核。部署时固定代码快照和换行格式，避免批次中途换版。散列只查变更，不能证明审核者身份。新卡若要求特定侧别，写明身体侧、画面侧、动作角色及另一侧应为空。
 
+### 固定版本与恢复
+
+用 `python scripts/pin.py local/job/runtime` 在可信仓库内创建一次性运行副本，再用 `python local/job/runtime/scripts/packet.py local/job local/job/order.json local/job/accepted.json 5` 建单。后续所有格、verify 和 grid.mjs 使用同一副本。不要执行用户上传的脚本。生产服务应将运行副本放在与上传分离的只读目录，并固定 Node、Python 与依赖版本。脚本不会安装依赖。规则按统一 LF 计算，原片仍逐字节核对。系列版本改变时不沿用旧审核。
+
+仅已有历史订单可用 `python scripts/pin.py local/archive8 --round8` 从本仓库固定旧提交恢复第八轮复核环境，按当时三个文件的实际末行还原换行，再执行旧副本的 verify。该历史副本只用于回看旧订单，禁止接收新单或由调度模型指定版本。
+
 ### 三格滑行套餐
 
 可信订单设置 `"layout":"series"`，保留原有 gear 分类及中心格优先顺序。原 portrait、motion 布局不变。单板按生成顺序在第 5、1、9 格安排 B09、B11、B10，双板为 S09、S11、S12。双板包含日光到山脊逆光的变化，仅在原景符合或获准设计时使用。blue_sky 为真时 S12 采用渐变蓝天与低太阳，避免叠加相冲突的日光方向。若只允许同一光线，可使用原运动组。切换套餐须重新核对动作参考、方向和筛查配置。
@@ -52,7 +60,7 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 
 ### 单板方向草稿
 
-仅在开单前运行 `python scripts/series.py --lead 左` 或 `python scripts/series.py --lead 右`。输出可填入 `directions` 的九个键值，适用 board + series、常规绑带软靴和 [指定拍摄方向](prompting.md#单张原片的九格对照)。领滑脚由原片、用户或授权设计确定，无法从拿板时的迈步推断。按真实装备、表情和背景修改后再冻结订单。不要将相反方向的旧文字和新草稿拼在一起。单张身份原片订单省略 outfit 和 pose_refs。
+仅在开单前运行 `python scripts/series.py --lead 左` 或 `python scripts/series.py --lead 右`。输出可填入 `directions` 的九个键值，适用 board + series、常规绑带软靴和 [指定拍摄方向](prompting.md#三视角原片的九格对照)。领滑脚由原片、用户或授权设计确定，无法从拿板时的迈步推断。按真实装备、表情和背景修改后再冻结订单。不要将相反方向的旧文字和新草稿拼在一起。未使用造型图或姿势参考时省略 outfit 和 pose_refs。
 
 基础任务中的 prompt_sha256 只覆盖基础提示词。遇到补充文字或返修，另存实际提示词、按请求排列的参考文件和各自散列，标记对应的原格位与问题版。返修时问题版在先、原片在后，明确各图用途。实际请求变化也要更新重试去重依据。verify 只复核订单和入选记录，不能证明供应商收到哪段提示词。
 
@@ -64,9 +72,9 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 node scripts/grid.mjs local/job local/job/delivery
 ```
 
-脚本先执行 packet.py verify，再按格号从左上到右下排序。只接收同尺寸、正向、单帧、8 位 RGB、3∶4 的 PNG，单格像素上限放宽至 1 亿像素（支持 4K / 6K / 8K 高清底图输入）。任何一格发生替换或解码像素重复都中止。输出目录须为新目录，父目录已存在。中断后保留现场，使用其他目录重跑。
+脚本先执行 packet.py verify，再按格号从左上到右下排序。只接收同尺寸、正向、单帧、8 位 RGB、3∶4 的 PNG，单格上限 1 亿像素，整幅含缝不能超过 4 亿像素。5760×7680 的九张输入会超过整图上限，需另备小版用于拼图并单独复核。任何一格发生替换或解码像素重复都中止。输出目录须为新目录，父目录已存在。中断后保留现场，使用其他目录重跑。
 
-- 01.png 至 09.png 为单片，默认执行**最低 4K 交付门槛（短边至少 2880，长边至少 3840）**：不足 4K 时以 Lanczos3 等比插值至 2880×3840，**原生已达或高于 4K（如 3072×4096、3840×5120）时原样保留不降采样**。快速本地预览可传 `--preview`（短边 1536）或 `--min-short N`。manifest.json 中分别标明 `original`、`delivered`、`native4k` 与 `meets4kMinimum`，严禁混淆插值与原生分辨率。
+- 01.png 至 09.png 为单片，默认执行**最低 4K 交付门槛（短边至少 2880，长边至少 3840）**：不足 4K 时以 Lanczos3 等比插值至 2880×3840，**原生已达或高于 4K（如 3072×4096、3840×5120）时原样保留不降采样**。快速本地预览可传 `--preview`（短边 1536）或 `--min-short N`。manifest.json 中分别标明 `original`、`delivered`、`exportMethod`、`inputMeets4k` 与 `meets4kMinimum`，严禁混淆插值与原生分辨率。
 - 九宫格.png 使用原始尺寸及窄黑缝，不裁切。解码后逐格核验 RGB。九宫格预览.jpg 供快速浏览。
 - 最后写出 manifest.json，记录系列、门槛尺寸与文件散列。缺清单的目录不可交付。清单仅内部使用。交付前仍需目视复核和发布授权。
 

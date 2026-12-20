@@ -62,3 +62,7 @@ test('accept >12MP native >4K frames in arrange without hitting pixel cap', asyn
   assert.equal(frames.length, 9);
   assert.deepEqual([frames[0].width, frames[0].height], [3072, 4096]);
 });
+
+test('oversized contact sheet fails before composition', async () => {
+  await assert.rejects(compose([{ width: 5760, height: 7680 }]), /拼图超限/);
+});

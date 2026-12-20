@@ -1,11 +1,22 @@
 """Test server trust boundaries and all serialized layouts without any network."""
 
+import struct
 import unittest
+import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from packet import build, digest, verify_complete
+from packet import VLM_CHECK_KEYS, build, digest, rule_digest, verify_complete
 from plan import LAYOUTS
+
+
+def png(color, level=6):
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    return (bytes.fromhex("89504e470d0a1a0a")
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes([0, color, 30, 50]), level)) + chunk(b"IEND", b""))
 
 
 class PacketTests(unittest.TestCase):
@@ -13,13 +24,14 @@ class PacketTests(unittest.TestCase):
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        # These are digest fixtures, not decoded photographs.
-        for name in ("original.jpg", "outfit.png", "pose.png"):
-            (self.root / name).write_bytes(name.encode())
+        # Minimal decoded color fixtures, not evidence of visual quality.
+        for name in ("original.jpg", "side.jpg", "body.jpg", "outfit.png", "pose.png"):
+            (self.root / name).write_bytes(png(sum(name.encode()) % 256))
         self.order = {
             "gear": "board",
             "layout": "portrait",
-            "source": "original.jpg",
+            "sources": {"face_front":"original.jpg", "face_side":"side.jpg", "full_body":"body.jpg"},
+            "face_visibility": "clear_front",
             "outfit": "outfit.png",
             "lock": "黑手套",
             "beauty": "轻修",
@@ -49,7 +61,7 @@ class PacketTests(unittest.TestCase):
         p = self.packet()
         self.assertEqual(p, self.packet())
         self.assertEqual(
-            [r["file"] for r in p["references"]], ["original.jpg", "outfit.png", "pose.png"]
+            [r["file"] for r in p["references"]], ["original.jpg", "side.jpg", "body.jpg", "outfit.png", "pose.png"]
         )
         q = self.packet(1, [self.reviewed(p)])
         self.assertEqual(q["references"][-1]["file"], "B04.png")
@@ -76,7 +88,7 @@ class PacketTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.packet(1, [record])
         self.order["beauty"] = "轻修"
-        (self.root / "original.jpg").write_bytes(b"different")
+        (self.root / "original.jpg").write_bytes(png(195))
         with self.assertRaises(ValueError):
             self.packet(1, [record])
 
@@ -189,7 +201,7 @@ class PacketTests(unittest.TestCase):
 
     def test_multi_photo_sources_and_template(self):
         for name in ("front.jpg", "side.jpg", "body.jpg"):
-            (self.root / name).write_bytes(name.encode())
+            (self.root / name).write_bytes(png(sum(name.encode()) % 256))
         order = {
             "gear": "board",
             "layout": "portrait",
@@ -202,6 +214,7 @@ class PacketTests(unittest.TestCase):
             "beauty": "轻修",
             "blue_sky": True,
             "template": "trendy-wide-snow",
+            "face_visibility": "clear_front",
         }
         p = build(order, [], {"slot": 5}, self.root)
         self.assertEqual([r["file"] for r in p["references"]], ["front.jpg", "side.jpg", "body.jpg"])
@@ -216,7 +229,8 @@ class PacketTests(unittest.TestCase):
             "gear": "ski",
             "layout": "single",
             "pose": "S12",
-            "source": "original.jpg",
+            "sources": {"face_front":"original.jpg", "face_side":"side.jpg", "full_body":"body.jpg"},
+            "motion": True,
             "lock": "黑灰拼接雪服与络腮胡侧影",
             "beauty": "原貌",
             "blue_sky": True,
@@ -268,13 +282,85 @@ class PacketTests(unittest.TestCase):
             "layout": "custom",
             "motion": True,
             "poses": ["B11", "C01", "B05", "B02", "B09", "C02", "B12", "B06", "B13"],
-            "source": "original.jpg",
+            "sources": {"face_front":"original.jpg", "face_side":"side.jpg", "full_body":"body.jpg"},
+            "face_visibility": "clear_front",
             "lock": "黑盔粉镜",
             "beauty": "轻修",
             "blue_sky": True,
         }
         p = build(custom, [], {"slot": 5}, self.root)
         self.assertEqual(p["pose"], "B09")
+
+
+    def test_three_separate_photos_and_extra_references(self):
+        for role in self.order["sources"]:
+            sources = {k: v for k, v in self.order["sources"].items() if k != role}
+            with self.assertRaisesRegex(ValueError, "sources"):
+                build(dict(self.order, sources=sources), [], {"slot": 5}, self.root)
+        with self.assertRaisesRegex(ValueError, "sources"):
+            build(dict(self.order, source="original.jpg"), [], {"slot": 5}, self.root)
+        (self.root / "extra.png").write_bytes(png(22))
+        self.order.update(additional_sources=[{"role": "face_side", "file": "extra.png"}])
+        packet = self.packet()
+        self.assertEqual(packet["references"][3]["file"], "extra.png")
+        self.assertEqual(packet["max_references_needed"], 6)
+        self.order["max_reference_images"] = 5
+        with self.assertRaisesRegex(ValueError, "容量"):
+            self.packet()
+
+    def test_decoding_and_pixel_duplicates(self):
+        for data in (b"bad", png(sum(b"original.jpg") % 256, 1), (self.root / "original.jpg").read_bytes()):
+            (self.root / "side.jpg").write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "解码|重复"):
+                self.packet()
+
+    def test_before_first_frame(self):
+        for update in ({"motion": "false"}, {"pose_refs": []}, {"directions": {"B02": None}},
+                       {"face_visibility": None}, {"face_visibility": "occluded_or_back"},
+                       {"layout": "single", "pose": "C04", "template": "sunset-glow", "blue_sky": False}):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                build(dict(self.order, **update), [], {"slot": 1 if "pose" in update else 5}, self.root)
+        self.order.update(layout="single", pose_refs={}, directions={}, face_visibility="low_side_profile_only")
+        for code in ("B03", "B12", "B13"):
+            self.order["pose"] = code
+            with self.assertRaisesRegex(ValueError, "补拍"):
+                self.packet(1)
+        self.order.update(pose="B11", motion=True)
+        self.assertTrue(self.packet(1)["recommend_frontal_reshoot"])
+
+    def test_review_not_bypassed(self):
+        self.order.update(require_vlm_audit=True)
+        p = self.packet()
+        rec = self.reviewed(p)
+        audit = dict(version=1, reviewer_model="mock", pose="B04", sha256=rec["sha256"],
+                     verdict="pass", human_review_required=True, issues=[], unverifiable=[],
+                     checks=dict.fromkeys(VLM_CHECK_KEYS, "pass"))
+        rec["vlm_audit"] = audit
+        with self.assertRaisesRegex(ValueError, "人工"):
+            self.packet(1, [rec])
+        rec["human_review"] = dict(reviewer="reviewer", decision="accepted", reason="核对握点", sha256=rec["sha256"])
+        self.packet(1, [rec])
+        audit["checks"] = dict.fromkeys(VLM_CHECK_KEYS, "unverifiable")
+        audit["unverifiable"] = ["不可见"]
+        with self.assertRaisesRegex(ValueError, "VLM"):
+            self.packet(1, [rec])
+        rec["human_review"]["decision"] = "rejected"
+        del rec["vlm_audit"]
+        self.order["require_vlm_audit"] = False
+        # Recreate the image/series under manual-only policy.
+        denied = self.reviewed(self.packet())
+        denied["human_review"] = rec["human_review"]
+        with self.assertRaisesRegex(ValueError, "拒绝"):
+            self.packet(1, [denied])
+
+    def test_rule_digest_only_normalizes_newlines(self):
+        rule = self.root / "fixture.py"
+        rule.write_bytes(b"a\nb\n")
+        key = rule_digest(rule)
+        rule.write_bytes(b"a\r\nb\r\n")
+        self.assertEqual(rule_digest(rule), key)
+        rule.write_bytes(b"a\r\nc\r\n")
+        self.assertNotEqual(rule_digest(rule), key)
 
 
 if __name__ == "__main__":

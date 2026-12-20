@@ -57,6 +57,7 @@ export async function compose(frames) {
   const { width, height } = frames[0];
   const unit = Math.max(1, Math.round(width / 360));
   const raw = { width: 3 * width + 6 * unit, height: 3 * height + 8 * unit, channels: 3 };
+  if (raw.width * raw.height > MAX_GRID_PIXELS) throw Error("拼图超限，请单独保留高清图并使用较小拼图副本");
   const layers = frames.map(({ pixels, slot }) => ({
     input: pixels, raw: { width, height, channels: 3 },
     left: ((slot - 1) % 3) * (width + 3 * unit),
@@ -107,7 +108,8 @@ export async function deliver(root, destination, python = 'python', options = {}
       original: [width, height],
       delivered: [target, targetH],
       resized: target !== width,
-      native4k: height >= MIN_DELIVERY_LONG,
+      exportMethod: target !== width ? "lanczos3" : "preserve-input",
+      inputMeets4k: height >= MIN_DELIVERY_LONG,
       meets4kMinimum: targetH >= MIN_DELIVERY_LONG
     });
   }
@@ -141,5 +143,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [root, output, python] = positional;
   if (!root || !output) throw Error('node scripts/grid.mjs ROOT NEW_DIR [PYTHON] [--min-short 2880|--preview]');
   console.table((await deliver(root, output, python, { minShort }))
-    .map(({ name, width, height, native4k, meets4kMinimum }) => ({ name, width, height, native4k, meets4kMinimum })));
+    .map(({ name, width, height, inputMeets4k, meets4kMinimum }) => ({ name, width, height, inputMeets4k, meets4kMinimum })));
 }

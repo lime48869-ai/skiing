@@ -92,8 +92,8 @@ def single_prompt(shots, gear, lock, blue_sky=False, view=None, template=None):
         raise ValueError("--view 仅供 B09 选择 deck 或 edge")
     if template is not None and template not in TEMPLATES:
         raise ValueError(f"未知视觉模板：{template}")
-    if (blue_sky or template in DAYTIME_TEMPLATES) and c.code == "C04":
-        raise ValueError("夜场动作不能同时指定蓝天日照或日间模板")
+    if (blue_sky or template is not None) and c.code == "C04":
+        raise ValueError("夜场动作不能同时指定蓝天日照或日间、日落模板")
     parts = [
         "仅输出一张独立的 3∶4 竖幅摄影作品。以原片为身份依据，造型参考只用服饰与器材，机位参考只取构图和光影。",
         lock.strip(),
