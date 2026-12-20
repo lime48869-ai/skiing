@@ -4,7 +4,7 @@ import unittest
 from importlib.util import find_spec
 from types import SimpleNamespace
 
-from screen import board_gap, seated, validate_profiles, walk
+from screen import CASE_SPECIFIC_PROFILES, board_gap, seated, validate_profiles, walk
 
 
 def point(x, y, z=0.0, visible=1.0):
@@ -58,6 +58,7 @@ class ScreeningTests(unittest.TestCase):
         for p in ([], {"B09": "seat"}, {"B04": "seat"}, {"C01": "walk"}):
             with self.assertRaises(ValueError):
                 validate_profiles(p, ["C01", "B09"])
+        self.assertEqual(CASE_SPECIFIC_PROFILES, frozenset({"seat-gold-left", "pink-edge"}))
 
     @unittest.skipUnless(find_spec("numpy"), "optional numpy")
     def test_board_gap_and_nonmatching_view(self):

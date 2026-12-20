@@ -43,3 +43,36 @@ test('end to end masked residual, approval guards and geometry rollback', async 
   await writeFile(crop,(await readFile(crop)).subarray(0,40));
   await assert.rejects(finish(dir,patch,join(root,'bad')),/Changed input/);
 });
+
+test('preserve native >4K resolution without downscaling and enforce >=4K minimum', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'skiing-4kplus-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const src = join(root, 'native_over_4k.png');
+  const dir = join(root, 'stage2');
+  const patch = join(root, 'patch.png');
+  // 3072x4096 is > 2880x3840 (previously rejected by hardcoded W=2880)
+  const fixture = await sharp({
+    create: { width: 3072, height: 4096, channels: 3, background: { r: 150, g: 150, b: 150 } }
+  }).png().toBuffer();
+  await writeFile(src, fixture);
+  const cfg = {
+    sha256: createHash('sha256').update(fixture).digest('hex'),
+    face: [600, 400, 600, 600],
+    tile: [1400, 2200, 512, 512],
+    approved: true
+  };
+  await assert.rejects(prepare(src, { ...cfg, min_short: 2400 }, join(root, 'badmin')), /min_short/);
+  const manifest = await prepare(src, cfg, dir);
+  assert.equal(manifest.width, 3072);
+  assert.equal(manifest.height, 4096);
+  assert.equal(manifest.resampled, false);
+  assert.equal(manifest.native4k, true);
+  assert.equal(manifest.meets4kMinimum, true);
+  const bytes = Buffer.alloc(512 * 512 * 3);
+  for (let k = 0; k < bytes.length; k++) bytes[k] = Math.floor(k / 3) % 2 ? 157 : 143;
+  await sharp(bytes, { raw: { width: 512, height: 512, channels: 3 } }).png().toFile(patch);
+  const report = await finish(dir, patch, join(root, 'stage3'));
+  assert.equal(report.width, 3072);
+  assert.equal(report.height, 4096);
+  assert.deepEqual([report.faceChanged, report.boundaryChanged, report.outside], [0, 0, 0]);
+});

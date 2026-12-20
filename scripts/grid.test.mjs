@@ -44,3 +44,21 @@ test('reject missing, duplicate, replaced, wrongly shaped and repeated frames', 
   await assert.rejects(arrange(root, shots.with(8, await make(9, 16))), /RGB/);
   await assert.rejects(arrange(root, shots.with(8, await make(9, 12, 1))), /重复/);
 });
+
+test('accept >12MP native >4K frames in arrange without hitting pixel cap', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'ski-grid-4kplus-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const shots = [];
+  // 3072x4096 = 12,582,912 pixels (> old 12,000,000 limit)
+  for (const slot of [5, 1, 2, 3, 4, 6, 7, 8, 9]) {
+    const file = slot + '.png';
+    const bytes = await sharp({
+      create: { width: 3072, height: 4096, channels: 3, background: { r: slot * 10, g: 40, b: 80 } }
+    }).png({ compressionLevel: 0 }).toBuffer();
+    await writeFile(join(root, file), bytes);
+    shots.push({ slot, file, sha256: createHash('sha256').update(bytes).digest('hex') });
+  }
+  const frames = await arrange(root, shots);
+  assert.equal(frames.length, 9);
+  assert.deepEqual([frames[0].width, frames[0].height], [3072, 4096]);
+});

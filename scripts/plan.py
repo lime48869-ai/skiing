@@ -27,6 +27,13 @@ LAYOUTS = {
     ("ski", "series"): "S11 C01 S03 S02 S09 C02 S04 S05 S12",
 }
 MOTION_LAYOUTS = ("motion", "series")
+TEMPLATES = {
+    "magazine-blue": "钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影，克制真实的户外运动杂志刊片质感。",
+    "trendy-wide-snow": "贴雪低机位 21-24mm 广角微仰张力，高饱和深钴蓝晴空，林线压低至肩下，强侧逆硬日光勾出晶莹飞雪颗粒与冷蓝雪影，面部避开超广角边缘。",
+    "dark-grain-cool": "高对比冷冽户外时装质感，硬朗侧逆光刻画雪服褶皱与冷灰蓝雪影，空气中点缀清晰实拍雪粒与细腻胶片颗粒，同时保留暗部衣料与真实肤色层次。",
+    "sunset-glow": "单一低太阳从远方山脊探出并避开头盔，天空由冷蓝渐变至浅金暖色，向光肩缘、发丝与飞雪透亮，前景拉出背光冷蓝长影，严禁叠加第二光源。",
+}
+DAYTIME_TEMPLATES = frozenset({"magazine-blue", "trendy-wide-snow", "dark-grain-cool"})
 
 
 def load_cards(path=CATALOG):
@@ -76,23 +83,30 @@ def brief(c):
     return "\n".join(lines)
 
 
-def single_prompt(shots, gear, lock, blue_sky=False, view=None):
+def single_prompt(shots, gear, lock, blue_sky=False, view=None, template=None):
     """Render only the requested frame. Keep review notes out of the model input."""
     if len(shots) != 1 or not lock.strip():
         raise ValueError("单张提示词需一个编号和非空的 --lock 保持项文件")
     c = shots[0]
     if view and (c.code != "B09" or view not in ("deck", "edge")):
         raise ValueError("--view 仅供 B09 选择 deck 或 edge")
-    if blue_sky and c.code == "C04":
-        raise ValueError("夜场动作不能同时指定蓝天日照")
+    if template is not None and template not in TEMPLATES:
+        raise ValueError(f"未知视觉模板：{template}")
+    if (blue_sky or template in DAYTIME_TEMPLATES) and c.code == "C04":
+        raise ValueError("夜场动作不能同时指定蓝天日照或日间模板")
     parts = [
         "仅输出一张独立的 3∶4 竖幅摄影作品。以原片为身份依据，造型参考只用服饰与器材，机位参考只取构图和光影。",
         lock.strip(),
-        "保留本人自然肤质、表情纹理和可见的服饰侧别。头随动作与胸肩协调，保暖内领贴合颈根，下颌有自然投影。",
+        "保留本人自然肤质、表情纹理、原有体型厚度、近视眼镜（如有）和可见的服饰侧别。头随动作与胸肩协调，保暖内领贴合颈根，下颌有自然投影。",
         "沿用同一块单板。" if gear == "board" else "沿用同一对双板。",
         c.pose, c.camera,
     ]
-    if blue_sky and c.code == "S12":
+    if template is not None:
+        if c.code == "S12" and template in DAYTIME_TEMPLATES:
+            parts.append("蓝天向山脊处的浅金色渐变，保留冷蓝雪影与单一低太阳逆光。")
+        else:
+            parts.append(TEMPLATES[template])
+    elif blue_sky and c.code == "S12":
         parts.append("蓝天向山脊处的浅金色渐变，保留冷蓝雪影。")
     elif blue_sky:
         parts.append("钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影。")
@@ -128,14 +142,15 @@ def main():
     p.add_argument("--lock", type=Path, help="本地 UTF-8 人物、装备、场景保持项")
     p.add_argument("--prompt", action="store_true", help="用一张卡与保持项输出生图提示词")
     p.add_argument("--blue-sky", action="store_true", help="采用蓝天低林线风格")
+    p.add_argument("--template", choices=sorted(TEMPLATES), help="视觉风格模板（配合 --prompt 使用）")
     p.add_argument("--view", choices=("deck", "edge"), help="B09 板面或立刃视角，默认立刃")
     args = p.parse_args()
     if args.series and not (args.grid and args.motion):
         p.error("--series 需同时使用 --grid --motion")
     if args.prompt and not args.ids:
         p.error("--prompt 只能配合 --ids 指定单张")
-    if (args.view or args.blue_sky) and not args.prompt:
-        p.error("镜头或光线参数需要 --prompt")
+    if (args.view or args.blue_sky or args.template) and not args.prompt:
+        p.error("镜头、光线或模板参数需要 --prompt")
     try:
         cards = load_cards()
         if args.list:
@@ -150,7 +165,7 @@ def main():
         if args.lock and not lock:
             raise ValueError("保持项文件为空")
         if args.prompt:
-            print(single_prompt(shots, args.gear, lock, args.blue_sky, args.view))
+            print(single_prompt(shots, args.gear, lock, args.blue_sky, args.view, args.template))
             return
     except (ValueError, OSError) as exc:
         p.error(str(exc))

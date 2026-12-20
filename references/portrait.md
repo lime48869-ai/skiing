@@ -20,6 +20,7 @@ Invoke-WebRequest -Uri "https://storage.googleapis.com/mediapipe-models/face_lan
 2. eye_chin 和 eye_chin_by_eyes 分别以估计脸宽、外眼角间距为分母。两种基准在两次测量中同向偏移至少 5% 才提示 height。基准不一致时保留疑点。nose_share 为眼角线到鼻底占眼角线到下巴的比例，两次相对原片同向偏移至少 6% 才提示 midface。结合 eye_nose、nose_lip、lip_chin 判断哪段值得看。偏移提示不等于应该反向拉伸。
 3. collar_gap 是从估计下巴向下沿五条平行线搜索连续深色中性区域的距离中位数，除以脸宽。超过 0.28 提示 collar。胡须、阴影、深肤色、彩色衣领和围脖褶皱都会干扰。它只测可见画面间隙。判断头前伸还要看耳后到肩、下颌到锁骨、胸腔朝向及镜头距离，正面证据不足时记不可验。
 4. 这些阈值用于开发样例分流。check、flag、uncertain 都需要人看。真实问题退回，参考 [返修说明](prompting.md)。不得只凭通过阈值接受样片。
+5. **第九轮实测限制**：全身远景佩戴深色头盔（脸宽常不足 120 像素），或三分之二侧身回眸同时佩戴头盔与近视眼镜时，即便在 4K 尺度下 MediaPipe 整图仍可能漏检并返回 `uncertain`；此时应保留 `uncertain` 并转入 [VLM 结构化审片](audit.md) 与人工并排对照，切勿将漏检误判为脸部异常，也不可因此跳过人工复核。
 
 ## 局部回贴条件
 

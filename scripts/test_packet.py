@@ -187,6 +187,95 @@ class PacketTests(unittest.TestCase):
             rec["manual_resolution"] = "核对手套压雪痕，右侧支撑，误报"
             self.packet(1, [rec])
 
+    def test_multi_photo_sources_and_template(self):
+        for name in ("front.jpg", "side.jpg", "body.jpg"):
+            (self.root / name).write_bytes(name.encode())
+        order = {
+            "gear": "board",
+            "layout": "portrait",
+            "sources": {
+                "face_front": "front.jpg",
+                "face_side": "side.jpg",
+                "full_body": "body.jpg",
+            },
+            "lock": "保留近视眼镜与圆润下颌",
+            "beauty": "轻修",
+            "blue_sky": True,
+            "template": "trendy-wide-snow",
+        }
+        p = build(order, [], {"slot": 5}, self.root)
+        self.assertEqual([r["file"] for r in p["references"]], ["front.jpg", "side.jpg", "body.jpg"])
+        self.assertEqual(p["template"], "trendy-wide-snow")
+        self.assertEqual(p["min_delivery_resolution"], [2880, 3840])
+        self.assertIn("21-24mm", p["prompt"])
+        with self.assertRaises(ValueError):
+            build({**order, "sources": {"invalid": "front.jpg"}}, [], {"slot": 5}, self.root)
+
+    def test_single_layout_boundary_gate_and_vlm_audit(self):
+        single_order = {
+            "gear": "ski",
+            "layout": "single",
+            "pose": "S12",
+            "source": "original.jpg",
+            "lock": "黑灰拼接雪服与络腮胡侧影",
+            "beauty": "原貌",
+            "blue_sky": True,
+            "template": "sunset-glow",
+            "face_visibility": "low_side_profile_only",
+            "require_vlm_audit": True,
+        }
+        p = build(single_order, [], {"slot": 1}, self.root)
+        self.assertEqual(p["pose"], "S12")
+        self.assertTrue(p["require_vlm_audit"])
+        # Low face visibility must block frontal close-up C cards
+        with self.assertRaisesRegex(ValueError, "禁止生成露脸近景"):
+            build({**single_order, "pose": "C01"}, [], {"slot": 1}, self.root)
+        with self.assertRaisesRegex(ValueError, "禁止生成露脸近景"):
+            build({**self.order, "face_visibility": "occluded_or_back"}, [], {"slot": 5}, self.root)
+        # VLM audit validation on verify_complete
+        rec = self.reviewed(p)
+        with self.assertRaisesRegex(ValueError, "VLM"):
+            verify_complete(single_order, [rec], self.root)
+        good_vlm = {
+            "version": 1,
+            "pose": "S12",
+            "sha256": rec["sha256"],
+            "reviewer_model": "qwen2.5-vl-72b",
+            "verdict": "pass",
+            "checks": {
+                "identity_face": "unverifiable",
+                "glasses_accessories": "pass",
+                "body_clothing_volume": "pass",
+                "pose_gravity_contact": "pass",
+                "gear_bindings_poles": "pass",
+                "background_crowd_clean": "pass",
+                "aesthetic_lighting_4k": "pass",
+            },
+            "unverifiable": ["原片无正脸信息，眼部不可验"],
+            "issues": [],
+            "human_review_required": False,
+        }
+        rec["vlm_audit"] = good_vlm
+        res = verify_complete(single_order, [rec], self.root)
+        self.assertEqual(res["status"], "records_verified")
+        bad_vlm = {**good_vlm, "checks": {**good_vlm["checks"], "gear_bindings_poles": "fail"}}
+        with self.assertRaisesRegex(ValueError, "VLM"):
+            verify_complete(single_order, [{**rec, "vlm_audit": bad_vlm}], self.root)
+
+    def test_custom_nine_pose_layout(self):
+        custom = {
+            "gear": "board",
+            "layout": "custom",
+            "motion": True,
+            "poses": ["B11", "C01", "B05", "B02", "B09", "C02", "B12", "B06", "B13"],
+            "source": "original.jpg",
+            "lock": "黑盔粉镜",
+            "beauty": "轻修",
+            "blue_sky": True,
+        }
+        p = build(custom, [], {"slot": 5}, self.root)
+        self.assertEqual(p["pose"], "B09")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from plan import LAYOUTS, MOTION_LAYOUTS, load_cards, select, single_prompt
+from plan import LAYOUTS, MOTION_LAYOUTS, TEMPLATES, load_cards, select, single_prompt
 
 
 class PoseTests(unittest.TestCase):
@@ -84,6 +84,16 @@ class PoseTests(unittest.TestCase):
             single_prompt([self.cards["C04"]], "board", "x", True)
         with self.assertRaises(ValueError):
             single_prompt([self.cards["S09"]], "ski", "x", view="edge")
+        for tpl in TEMPLATES:
+            out = single_prompt([self.cards["B12"]], "board", "x", template=tpl)
+            self.assertIn(TEMPLATES[tpl], out)
+        with self.assertRaises(ValueError):
+            single_prompt([self.cards["B12"]], "board", "x", template="unknown")
+        with self.assertRaises(ValueError):
+            single_prompt([self.cards["C04"]], "board", "x", template="trendy-wide-snow")
+        s12_tpl = single_prompt([self.cards["S12"]], "ski", "x", template="trendy-wide-snow")
+        self.assertIn("单一低太阳逆光", s12_tpl)
+        self.assertNotIn("21-24mm", s12_tpl)
 
 
 if __name__ == "__main__":

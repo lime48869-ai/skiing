@@ -1,12 +1,14 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][string]$InputFile,
   [Parameter(Mandatory)][string]$OutputFile,
-  [int]$ShortSide = 1536,
-  [int]$LongSide = 2048
+  [int]$ShortSide = 2880,
+  [int]$LongSide = 3840
 )
-# Only resample a finished photograph. Never crop, stretch, or overwrite it.
+# Resample a finished photograph up to the minimum threshold (default >=4K: 2880x3840).
+# Higher native resolutions are preserved without downscaling (ratio >= 1.0).
+# Never crop, stretch, or overwrite existing output.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if ($ShortSide -le 1080 -or $LongSide -le 1920) { throw 'Use a short side >1080 and long side >1920.' }
@@ -39,5 +41,12 @@ $check = [Drawing.Bitmap]::FromFile($target)
 try {
   if ($check.Width -ne $outW -or $check.Height -ne $outH) { throw 'Readback mismatch' }
   $null = $check.GetPixel($outW-1,$outH-1)
-  [pscustomobject]@{Rendered="$w×$h"; Delivered="$outW×$outH"; Resampled=($ratio -gt 1); SHA256=(Get-FileHash -LiteralPath $target).Hash}
+  [pscustomobject]@{
+    Rendered="$w×$h"
+    Delivered="$outW×$outH"
+    Resampled=($ratio -gt 1)
+    Native4k=([math]::Max($w,$h) -ge 3840)
+    Meets4kMinimum=([math]::Max($outW,$outH) -ge 3840)
+    SHA256=(Get-FileHash -LiteralPath $target).Hash
+  }
 } finally { $check.Dispose() }

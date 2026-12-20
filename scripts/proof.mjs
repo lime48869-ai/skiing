@@ -1,4 +1,5 @@
-// Offline 3:4 proof export. Texture synthesis, if any, is an external step.
+// Offline 3:4 proof export (minimum 4K floor, preserves native >4K without downscaling).
+// Texture synthesis, if any, is an external step.
 import sharp from 'sharp';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
@@ -6,10 +7,13 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
 const hash = data => createHash('sha256').update(data).digest('hex');
-const W = 2880, H = 3840;
+export const MIN_SHORT = 2880;
+export const MIN_LONG = 3840;
+export const MAX_SHORT = 8192;
+const MAX_INPUT_PIXELS = 100000000;
 const raw = (width, height) => ({width, height, channels: 3});
 const save = (path, data) => writeFile(path, data, {flag:'wx'});
-const png = (data, width, height) => sharp(data, {raw:raw(width,height)}).png().toBuffer();
+const png = (data, width, height) => sharp(data, {raw:raw(width,height), limitInputPixels:MAX_INPUT_PIXELS}).png().toBuffer();
 
 function checkBox(box, width, height) {
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger))
@@ -18,10 +22,10 @@ function checkBox(box, width, height) {
   if (x < 0 || y < 0 || w < 1 || h < 1 || x+w > width || y+h > height)
     throw Error('Out of bounds');
 }
-function scaleBox(box, width, height) {
+function scaleBox(box, width, height, targetW, targetH) {
   checkBox(box,width,height);
-  const [x,y,w,h] = box, left = Math.floor(x*W/width), top = Math.floor(y*H/height);
-  return [left,top,Math.ceil((x+w)*W/width)-left,Math.ceil((y+h)*H/height)-top];
+  const [x,y,w,h] = box, left = Math.floor(x*targetW/width), top = Math.floor(y*targetH/height);
+  return [left,top,Math.ceil((x+w)*targetW/width)-left,Math.ceil((y+h)*targetH/height)-top];
 }
 function intersects([x,y,w,h],[a,b,c,d],pad=0) {
   return x < a+c+pad && x+w > a-pad && y < b+d+pad && y+h > b-pad;
@@ -31,28 +35,51 @@ export async function prepare(input, config, dir) {
   const src = await readFile(input);
   if (config.approved !== true || hash(src) !== config.sha256)
     throw Error('Missing approval or different proof');
-  const {width,height,format,hasAlpha,orientation} = await sharp(src).metadata();
+  const minShort = config.min_short ?? MIN_SHORT;
+  if (!Number.isInteger(minShort) || minShort < MIN_SHORT || minShort > MAX_SHORT || minShort % 3 !== 0)
+    throw Error('min_short must be an integer in 2880..8192 divisible by 3');
+  const {width,height,format,hasAlpha,orientation} = await sharp(src, {limitInputPixels:MAX_INPUT_PIXELS}).metadata();
   if (width*4 !== height*3 || format !== 'png' || hasAlpha || (orientation && orientation!==1)
-      || width > W || width < 720) throw Error('Use upright 3:4 opaque RGB proof PNG, width 720..2880');
-  const face = scaleBox(config.face,width,height);
-  const tile = scaleBox(config.tile,width,height);
+      || width > MAX_SHORT || width < 720)
+    throw Error(`Use upright 3:4 opaque RGB proof PNG, width 720..${MAX_SHORT}`);
+  // Preserve native resolution whenever input already meets or exceeds the >=4K floor.
+  const targetW = Math.max(width, minShort);
+  const targetH = (targetW * 4) / 3;
+  const pad = Math.max(48, Math.round(48 * targetW / MIN_SHORT));
+  const maxTile = Math.round(1536 * targetW / MIN_SHORT);
+  const face = scaleBox(config.face,width,height,targetW,targetH);
+  const tile = scaleBox(config.tile,width,height,targetW,targetH);
   const [left,top,w,h] = tile;
-  if (face[2] < 96 || face[3] < 96 || w < 192 || h < 192 || w>1536 || h>1536 ||
-      intersects(face,tile,48)) throw Error('Unsafe face or tile geometry');
-  const baseline = await sharp(src).resize(W,H,{kernel:'lanczos3'}).toColourspace('srgb').png().toBuffer();
-  const crop = await sharp(baseline).extract({left,top,width:w,height:h}).png().toBuffer();
+  if (face[2] < 96 || face[3] < 96 || w < 192 || h < 192 || w > maxTile || h > maxTile ||
+      intersects(face,tile,pad)) throw Error('Unsafe face or tile geometry');
+  const pipeline = sharp(src, {limitInputPixels:MAX_INPUT_PIXELS});
+  const resampled = targetW !== width;
+  const baseline = await (resampled ? pipeline.resize(targetW,targetH,{kernel:'lanczos3'}) : pipeline)
+    .toColourspace('srgb').png().toBuffer();
+  const crop = await sharp(baseline, {limitInputPixels:MAX_INPUT_PIXELS})
+    .extract({left,top,width:w,height:h}).png().toBuffer();
   await mkdir(dir);
   await save(join(dir,'base.png'),baseline);
   await save(join(dir,'tile.png'),crop);
-  const manifest = {input:hash(src), width:W,height:H,face,tile,base:hash(baseline),crop:hash(crop),
-    method:'Lanczos3 resampling only', pad:48};
+  const manifest = {
+    input:hash(src),
+    nativeWidth:width, nativeHeight:height,
+    width:targetW, height:targetH,
+    resampled,
+    native4k: height >= MIN_LONG,
+    meets4kMinimum: targetH >= MIN_LONG,
+    face, tile,
+    base:hash(baseline), crop:hash(crop),
+    method: resampled ? 'Lanczos3 resampling to >=4K minimum' : 'Native resolution preserved (>=4K)',
+    pad
+  };
   await save(join(dir,'manifest.json'),JSON.stringify(manifest,null,2));
   return manifest;
 }
 
 // Compare coarse RGB blocks; passing is not proof of alignment or of image quality.
 async function grid(data,w,h) {
-  return sharp(data,{raw:raw(w,h)}).resize(16,16,{fit:'fill'}).raw().toBuffer();
+  return sharp(data,{raw:raw(w,h),limitInputPixels:MAX_INPUT_PIXELS}).resize(16,16,{fit:'fill'}).raw().toBuffer();
 }
 export async function blend(original, candidate, w, h) {
   const [a,b] = await Promise.all([grid(original,w,h),grid(candidate,w,h)]);
@@ -65,7 +92,7 @@ export async function blend(original, candidate, w, h) {
   const mean=total/a.length;
   const stats={mean,peak,margin:Math.min(96,Math.floor(Math.min(w,h)/6))};
   if (mean>10 || peak>45) return {pixels:original,status:'fallback-drift',stats};
-  const blur = buf => sharp(buf,{raw:raw(w,h)}).blur(1.6).raw().toBuffer();
+  const blur = buf => sharp(buf,{raw:raw(w,h),limitInputPixels:MAX_INPUT_PIXELS}).blur(1.6).raw().toBuffer();
   const [baseLow, newLow] = await Promise.all([blur(original),blur(candidate)]);
   const pixels = Buffer.from(original);
   for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
@@ -84,27 +111,30 @@ export async function blend(original, candidate, w, h) {
 }
 export async function finish(dir, candidatePath, dest) {
   const m = JSON.parse(await readFile(join(dir,'manifest.json'),'utf8'));
+  const W = m.width, H = m.height, pad = m.pad ?? 48;
+  if (!Number.isInteger(W) || !Number.isInteger(H) || W < MIN_SHORT || W > MAX_SHORT || W * 4 !== H * 3)
+    throw Error('Invalid manifest dimensions (requires 3:4 with width >= 2880)');
   const base=await readFile(join(dir,'base.png'));
   const crop=await readFile(join(dir,'tile.png'));
   if (hash(base)!==m.base || hash(crop)!==m.crop) throw Error('Changed input');
   checkBox(m.face,W,H);
   checkBox(m.tile,W,H);
-  if (intersects(m.face,m.tile,48)) throw Error('Protected region');
+  if (intersects(m.face,m.tile,pad)) throw Error('Protected region');
   const [left,top,w,h]=m.tile;
-  const data=await sharp(base).raw().toBuffer();
-  const original=await sharp(crop).raw().toBuffer();
+  const data=await sharp(base,{limitInputPixels:MAX_INPUT_PIXELS}).raw().toBuffer();
+  const original=await sharp(crop,{limitInputPixels:MAX_INPUT_PIXELS}).raw().toBuffer();
   const source=await readFile(candidatePath);
-  const meta=await sharp(source).metadata();
+  const meta=await sharp(source,{limitInputPixels:MAX_INPUT_PIXELS}).metadata();
   let result={pixels:original,status:'fallback-geometry',stats:{}};
   if (!meta.hasAlpha && (!meta.orientation || meta.orientation===1) &&
       Math.abs(meta.width*h/(meta.height*w)-1)<0.015) {
-    const candidate=await sharp(source).resize(w,h,{fit:'fill'}).toColourspace('srgb').raw().toBuffer();
+    const candidate=await sharp(source,{limitInputPixels:MAX_INPUT_PIXELS}).resize(w,h,{fit:'fill'}).toColourspace('srgb').raw().toBuffer();
     result=await blend(original,candidate,w,h);
   }
   const out=Buffer.from(data);
   for(let y=0;y<h;y++) result.pixels.copy(out,((top+y)*W+left)*3,y*w*3,(y+1)*w*3);
   const encoded=await png(out,W,H);
-  const check=await sharp(encoded).raw().toBuffer();
+  const check=await sharp(encoded,{limitInputPixels:MAX_INPUT_PIXELS}).raw().toBuffer();
   const [fx,fy,fw,fh]=m.face;
   let changed=0, outside=0, face=0, boundary=0, maxDelta=0;
   for (let y=0;y<H;y++) for(let x=0;x<W;x++){

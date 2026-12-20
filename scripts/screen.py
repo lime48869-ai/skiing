@@ -13,6 +13,7 @@ PROFILES = {
     "B04": ("seat", "seat-gold-left"),
     "B09": ("pink-edge",),
 }
+CASE_SPECIFIC_PROFILES = frozenset({"seat-gold-left", "pink-edge"})
 REPAIRS = {
     "lead": "保持原片人物、场景和负重装备。画面右手稳板，右脚向前踩实，左后跟抬起，左侧空手自然前摆。复查肩胯、膝盖和鞋底，不改成站姿。",
     "support": "保留人物身份和装备。坐姿改为画面右下方的手压入髋后雪面，画面左前臂搭膝。按本人侧别重新核对饰物，禁止整图镜像。",
@@ -227,10 +228,11 @@ def inspect_image(path, pose, profile, detector=None):
             seated(
                 poses[0], cv2.cvtColor(img, cv2.COLOR_BGR2HSV), profile, evidence, flags, unknown
             )
-    return {
+    report = {
         "version": 1,
         "pose": pose,
         "profile": profile,
+        "scope": "case-specific" if profile in CASE_SPECIFIC_PROFILES else "general",
         "sha256": sha256(data).hexdigest(),
         "size": [w, h],
         "evidence": evidence,
@@ -240,6 +242,9 @@ def inspect_image(path, pose, profile, detector=None):
         "repair_suggestions": [REPAIRS[f] for f in flags],
         "human_review_required": True,
     }
+    if profile in CASE_SPECIFIC_PROFILES:
+        report["scope_note"] = "仅限历史特定配色/饰物样片（左腕金表或饱和纯粉板底），禁止套用于普通陌生游客订单；通用质检请使用 references/audit.md 的 VLM 七维审片。"
+    return report
 
 
 def main():

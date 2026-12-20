@@ -15,12 +15,18 @@ Python 3.9+ 标准库负责计划，Node 22+ 与 sharp 负责本地像素处理�
 ```json
 {
   "gear": "board", "layout": "portrait", "blue_sky": true,
-  "beauty": "轻修", "source": "source.jpg", "outfit": "outfit.png",
+  "template": "trendy-wide-snow", "face_visibility": "clear_front",
+  "require_vlm_audit": false,
+  "beauty": "轻修",
+  "sources": {"face_front": "front.jpg", "face_side": "side.jpg", "full_body": "body.jpg"},
+  "outfit": "outfit.png",
   "pose_refs": {"B04":"pose.png"},
   "lock": "按原片保留发型、镜带、外套和靴色，手表佩戴在本人左腕",
   "directions": {"B04":"面向画面右侧，右下撑雪手有表，左侧搭膝手无表。"}
 }
 ```
+
+兼容说明：原有单图 `"source": "source.jpg"` 保持 100% 向后兼容，可与 `"sources"` 二选一或组合使用；`"template"`、`"face_visibility"`、`"require_vlm_audit"` 均为可选字段。单张压力测试可用 `"layout": "single", "pose": "B04"`（此时仅执行格位 1）；自选九格组合可用 `"layout": "custom", "poses": [...]`。当 `"face_visibility"` 为 `"low_side_profile_only"` 或 `"occluded_or_back"` 时，`packet.py` 自动拦截 `C01`–`C04` 露脸近景卡。当 `"require_vlm_audit": true` 时，审核记录须附带符合 [VLM 审核协议](audit.md) 的 `vlm_audit` 对象。
 
 将此配置放在 `local/job/order.json`，另建 `accepted.json` 初值为 `[]`。保持项、方向和路径由服务端模板或审核员填写，不能直接拼入未经核对的顾客自由文本。档位为原貌、轻修、加强，仅改变肤色与瑕疵处理建议。默认选轻修。对参考质量差或遮挡严重的面部优先补拍，保留原貌。
 
@@ -58,11 +64,11 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 node scripts/grid.mjs local/job local/job/delivery
 ```
 
-脚本先执行 packet.py verify，再按格号从左上到右下排序。只接收同尺寸、正向、单帧、8 位 RGB、3∶4 的 PNG，每格最多 1200 万像素。任何一格发生替换或解码像素重复都中止。输出目录须为新目录，父目录已存在。中断后保留现场，使用其他目录重跑。
+脚本先执行 packet.py verify，再按格号从左上到右下排序。只接收同尺寸、正向、单帧、8 位 RGB、3∶4 的 PNG，单格像素上限放宽至 1 亿像素（支持 4K / 6K / 8K 高清底图输入）。任何一格发生替换或解码像素重复都中止。输出目录须为新目录，父目录已存在。中断后保留现场，使用其他目录重跑。
 
-- 01.png 至 09.png 为单片，短边不足 1536 时以 Lanczos3 等比插值。原生尺寸见 manifest.json。
+- 01.png 至 09.png 为单片，默认执行**最低 4K 交付门槛（短边至少 2880，长边至少 3840）**：不足 4K 时以 Lanczos3 等比插值至 2880×3840，**原生已达或高于 4K（如 3072×4096、3840×5120）时原样保留不降采样**。快速本地预览可传 `--preview`（短边 1536）或 `--min-short N`。manifest.json 中分别标明 `original`、`delivered`、`native4k` 与 `meets4kMinimum`，严禁混淆插值与原生分辨率。
 - 九宫格.png 使用原始尺寸及窄黑缝，不裁切。解码后逐格核验 RGB。九宫格预览.jpg 供快速浏览。
-- 最后写出 manifest.json，记录系列、尺寸与文件散列。缺清单的目录不可交付。清单仅内部使用。交付前仍需目视复核和发布授权。
+- 最后写出 manifest.json，记录系列、门槛尺寸与文件散列。缺清单的目录不可交付。清单仅内部使用。交付前仍需目视复核和发布授权。
 
 ### 可选的本地筛查与整套复核
 
@@ -89,7 +95,7 @@ node scripts/proof.mjs prepare local/job/sample.png local/job/review.json local/
 node scripts/proof.mjs finish local/job/stage2 local/job/texture.png local/job/stage3
 ```
 
-1. prepare 接受已摆正的 3∶4 不透明 PNG，宽 720 至 2880。输出 2880×3840 Lanczos3 重采样底图、待细化块和清单。不会凭空恢复原生细节。保护矩形由审核员标注并检查，安全间距 48 输出像素。仅在可信工作目录运行，禁止第三方修改清单。
+1. prepare 接受已摆正的 3∶4 不透明 PNG，宽 720 至 8192（支持原生高于 4K 的底图输入，不再限制 `<= 2880`）。目标尺寸执行**最低 4K 门槛**（默认 `min_short = 2880`，长边至少 `3840`；若输入本身已高于 4K 则原样保留不降采样，可在 `review.json` 中用可选字段 `min_short` 调高门槛但不可低于 2880）。输出底图、待细化块和清单，并如实记录 `nativeWidth/Height`、`resampled`、`native4k` 与 `meets4kMinimum`。不会凭空恢复原生细节。保护矩形由审核员标注并检查，安全间距按比例不低于 48 像素。仅在可信工作目录运行，禁止第三方修改清单。
 2. 查看 tile.png，确认没有人脸、身份信息或不宜外传的内容，再用允许的图像工具只编辑这一块，保持视角、压痕、亮度和边界，得到 texture.png。仅支持单块非结构纹理，例如雪面。当前版本不能自动配准偏移，不能用于关节、脸、商标、文字或板刃轮廓。边缘羽化不能替代多块配准。
 3. finish 比较候选块宽高比与 16×16 粗略颜色网格。比例偏差达到 1.5%、透明、方向不符、平均通道差大于 10 或峰值大于 45 时回退。阈值是试验参数，尚未按跨模型样本校准。解码错误或文件被替换时中止。通过时只混入有限的亮度高频，边界渐隐，颜色通道最大变化 7。输出后解码，核对保护区、块外和最外圈像素均不变。report.json 留存指标。无论状态都需看整体、局部、边界和原片，报告不等于本人相似度或商业验收。
 4. 样片已换脸、换手或装备错误时回到第一阶段。只有局部增益不合格才退到第二阶段底图。批准放大不代表允许生成其余八格。下载前另做授权、标识和交付审核，当前工具仅供内部验证，重编码可能移除原元数据。
