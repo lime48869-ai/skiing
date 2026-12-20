@@ -44,6 +44,26 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 
 审片时把参考顺序、领先脚及本人袖标侧别保存在可信订单中。B09 的 pink-edge 仅适配特定配色和视角，不给 B11 自动套用。滑行时雪镜遮眼，勿启用正脸测量。当前代码没有自动判断双杖结构的功能。
 
+### 单板方向草稿
+
+仅在开单前运行 `python scripts/series.py --lead 左` 或 `python scripts/series.py --lead 右`。输出可填入 `directions` 的九个键值，适用 board + series、常规绑带软靴和 [指定拍摄方向](prompting.md#单张原片的九格对照)。领滑脚由原片、用户或授权设计确定，无法从拿板时的迈步推断。按真实装备、表情和背景修改后再冻结订单。不要将相反方向的旧文字和新草稿拼在一起。单张身份原片订单省略 outfit 和 pose_refs。
+
+基础任务中的 prompt_sha256 只覆盖基础提示词。遇到补充文字或返修，另存实际提示词、按请求排列的参考文件和各自散列，标记对应的原格位与问题版。返修时问题版在先、原片在后，明确各图用途。实际请求变化也要更新重试去重依据。verify 只复核订单和入选记录，不能证明供应商收到哪段提示词。
+
+### 九格导出
+
+在可信、无人同时写入的订单目录完成逐张审核。保留 order.json 和 accepted.json。运行下列命令，末尾可再传 Python 可执行文件路径。
+
+```text
+node scripts/grid.mjs local/job local/job/delivery
+```
+
+脚本先执行 packet.py verify，再按格号从左上到右下排序。只接收同尺寸、正向、单帧、8 位 RGB、3∶4 的 PNG，每格最多 1200 万像素。任何一格发生替换或解码像素重复都中止。输出目录须为新目录，父目录已存在。中断后保留现场，使用其他目录重跑。
+
+- 01.png 至 09.png 为单片，短边不足 1536 时以 Lanczos3 等比插值。原生尺寸见 manifest.json。
+- 九宫格.png 使用原始尺寸及窄黑缝，不裁切。解码后逐格核验 RGB。九宫格预览.jpg 供快速浏览。
+- 最后写出 manifest.json，记录系列、尺寸与文件散列。缺清单的目录不可交付。清单仅内部使用。交付前仍需目视复核和发布授权。
+
 ### 可选的本地筛查与整套复核
 
 单人清晰正脸可另选 [面部比例和领口检查](portrait.md)。例如添加 `"portrait_checks":{"C01":"visible","B04":"dark-collar"}`。面部与动作报告分开保管，疑点分别写复核依据。仅授权的审核端读取原片和人脸测量数据。

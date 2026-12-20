@@ -4,5 +4,5 @@
   "version": "0.4.0",
   "engines": { "node": ">=22" },
   "dependencies": { "sharp": "0.34.5" },
-  "scripts": { "test": "node --test scripts/proof.test.mjs" }
+  "scripts": { "test": "node --test scripts/proof.test.mjs scripts/grid.test.mjs" }
 }
