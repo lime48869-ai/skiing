@@ -1,10 +1,11 @@
 """Trusted server code builds a single request. No network or model credentials."""
-from hashlib import sha256
-from pathlib import Path
 import json
 import sys
+from hashlib import sha256
+from pathlib import Path
 
 from plan import LAYOUTS, load_cards, select, single_prompt
+from screen import validate_profiles, validate_screen
 
 
 def digest(path):
@@ -15,11 +16,25 @@ def build(order, accepted, proposal, root):
     # Never pass a model's output as order or accepted.
     if not isinstance(proposal, dict) or set(proposal) != {"slot"} or type(proposal["slot"]) is not int:
         raise ValueError("Agent 只能提交整数 slot")
+    return _prepare(order, accepted, proposal["slot"], root)
+
+
+def verify_complete(order, accepted, root):
+    """Trusted reviewer only. Recheck all nine records including the final one."""
+    return _prepare(order, accepted, None, root)
+
+
+def _prepare(order, accepted, requested, root):
     gear, mode = order["gear"], order["layout"]
     ids = LAYOUTS[gear, mode].split()
+    profiles = order.get("screening", {})
+    validate_profiles(profiles, ids)
     sequence = [5, 1, 2, 3, 4, 6, 7, 8, 9]
     i = len(accepted)
-    if i >= 9 or proposal["slot"] != sequence[i]:
+    if requested is None:
+        if i != 9:
+            raise ValueError("整套复核需要九格记录")
+    elif i >= 9 or requested != sequence[i]:
         raise ValueError("仅允许下一个未验收格，先做中心格")
     if not isinstance(order["blue_sky"], bool) or order["beauty"] not in ("原貌", "轻修", "加强"):
         raise ValueError("请选择有效光线和美颜档")
@@ -44,7 +59,10 @@ def build(order, accepted, proposal, root):
               "catalog": digest(Path(__file__).parents[1] / "references/poses.md"),
               "planner": digest(Path(__file__).with_name("plan.py")),
               "builder": digest(__file__)}
+    if profiles:
+        config["screen"] = digest(Path(__file__).with_name("screen.py"))
     series = sha256(json.dumps(config, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    seen = {item["sha256"] for item in [*refs, *poses.values()]}
     for n, record in enumerate(accepted):
         approved = ref("已审中心格，仅取光向、色调和装备，不取表情与动作", record["file"])
         if (record["slot"] != sequence[n] or record["series"] != series
@@ -52,8 +70,15 @@ def build(order, accepted, proposal, root):
                 or record.get("person_ok") is not True or record.get("gear_ok") is not True
                 or record.get("pose_ok") is not True):
             raise ValueError("前一格未审核或系列/图像已改变")
+        if approved["sha256"] in seen:
+            raise ValueError("入选图与参考图或其他格完全重复")
+        seen.add(approved["sha256"])
+        code = ids[sequence[n]-1]
+        validate_screen(record, code, profiles.get(code))
         if n == 0:
             refs.append(approved)
+    if requested is None:
+        return {"status": "records_verified", "series": series, "slots": sequence}
     slot = sequence[i]
     card = select(load_cards(), gear, [ids[slot-1]], mode == "motion")[0]
     if card.code in poses:
@@ -69,17 +94,22 @@ def build(order, accepted, proposal, root):
     prompt = single_prompt([card], gear, lock, order["blue_sky"])
     return {"series": series, "slot": slot, "pose": card.code, "references": refs,
             "prompt": prompt, "prompt_sha256": sha256(prompt.encode()).hexdigest(),
-            "review_only": card.reject, "status": "needs_render_and_review"}
+            "review_only": card.reject, "screen_profile": profiles.get(card.code),
+            "status": "needs_render_and_review"}
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) != 5:
-        sys.exit("packet.py ROOT ORDER.json ACCEPTED.json SLOT")
+        sys.exit("packet.py ROOT ORDER.json ACCEPTED.json SLOT|verify")
     def read(p):
         return json.loads(Path(p).read_text(encoding="utf-8-sig"))
     try:
-        result = build(read(sys.argv[2]), read(sys.argv[3]), {"slot": int(sys.argv[4])}, sys.argv[1])
+        order, accepted = read(sys.argv[2]), read(sys.argv[3])
+        if sys.argv[4] == "verify":
+            result = verify_complete(order, accepted, sys.argv[1])
+        else:
+            result = build(order, accepted, {"slot": int(sys.argv[4])}, sys.argv[1])
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, TypeError, KeyError) as e:
         sys.exit(f"blocked: {e}")

@@ -38,6 +38,16 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 
 重跑时按 5、1、2、3、4、6、7、8、9 串行。每格重新引用原片，其余格附获准中心图作风格参考。系列包含参考文件、计划代码和动作库的散列，版本变化会阻止沿用旧审核。部署时固定代码快照和换行格式，避免批次中途换版。散列只查变更，不能证明审核者身份。新卡若要求特定侧别，写明身体侧、画面侧、动作角色及另一侧应为空。
 
+### 可选的本地筛查与整套复核
+
+订单可增加 [专项筛查配置](screening.md)，仅向审核端传递任务的 screen_profile。开启后校验对应报告，筛查代码也计入系列散列。无论是否开启，脚本都会拦截与原片、造型图、动作参考或其他已选格字节完全相同的文件。重编码、镜像和构图雷同仍须并排看图。
+
+第九张写入后，审核端调用 `verify_complete(order, accepted, job_directory)` 或执行下方命令，重新校验九条记录及文件。此操作不注册为 Agent 工具。只有返回 records_verified 后才能进入整套人工终审。缺图或退回时保留历史版本，在可信存储中重建从变更格开始的审批顺序。更新 packet.py 后，请为既有批次保留旧版代码或重新审核。
+
+```text
+python scripts/packet.py local/job local/job/order.json local/job/accepted.json verify
+```
+
 ## 技术放大与局部融合
 
 审核员单独给出技术放大许可。将原尺寸生成 PNG 的 SHA-256、完整头脸保护矩形和一块非身份纹理矩形写入 review.json。坐标均按原样片左上角起算的整数像素，顺序为 x、y、宽、高。切勿跨订单复用坐标。
