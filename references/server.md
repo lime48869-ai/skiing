@@ -40,6 +40,8 @@ python scripts/packet.py local/job local/job/order.json local/job/accepted.json 
 
 ### 可选的本地筛查与整套复核
 
+单人清晰正脸可另选 [面部比例和领口检查](portrait.md)。例如添加 `"portrait_checks":{"C01":"visible","B04":"dark-collar"}`。面部与动作报告分开保管，疑点分别写复核依据。仅授权的审核端读取原片和人脸测量数据。
+
 订单可增加 [专项筛查配置](screening.md)，仅向审核端传递任务的 screen_profile。开启后校验对应报告，筛查代码也计入系列散列。无论是否开启，脚本都会拦截与原片、造型图、动作参考或其他已选格字节完全相同的文件。重编码、镜像和构图雷同仍须并排看图。
 
 第九张写入后，审核端调用 `verify_complete(order, accepted, job_directory)` 或执行下方命令，重新校验九条记录及文件。此操作不注册为 Agent 工具。只有返回 records_verified 后才能进入整套人工终审。缺图或退回时保留历史版本，在可信存储中重建从变更格开始的审批顺序。更新 packet.py 后，请为既有批次保留旧版代码或重新审核。

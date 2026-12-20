@@ -85,7 +85,7 @@ def single_prompt(shots, gear, lock, blue_sky=False, view=None):
     parts = [
         "仅输出一张独立的 3∶4 竖幅摄影作品。以原片为身份依据，造型参考只用服饰与器材，机位参考只取构图和光影。",
         lock.strip(),
-        "保留脸宽、眼线至下巴比例、自然肤质及笑纹。围脖包住颈根，头随肩转。按可见性保留服饰侧别和原有标记。",
+        "保留本人自然肤质、表情纹理和可见的服饰侧别。头随动作与胸肩协调，保暖内领贴合颈根，下颌有自然投影。",
         "沿用同一块单板。" if gear == "board" else "沿用同一对双板。",
         c.pose, c.camera,
     ]
@@ -93,6 +93,8 @@ def single_prompt(shots, gear, lock, blue_sky=False, view=None):
         parts.append("钴蓝天空，林线压低，侧上方日光，雪面反光补脸，暗部保留布料纹理和蓝色雪影。")
     if c.action == "滑行":
         parts.append("扣好头盔，雪镜覆眼。衣料顺风，雪粒从受力刃后方散开，留出固定器和靴子的轮廓。")
+    else:
+        parts.append("忽略自拍探头和广角变形。保留脸宽与眼距，按同角度参考还原眼线、鼻底、唇缝和下巴的相对位置。尊重遮挡，勿为露出眉眼压短脸或抬高整颗头。")
     if c.code == "B09":
         if view == "deck":
             parts.append("镜头稍高看板面。两处扣座、板头图案与尾标始终在同一面，可见图案随透视缩短。")

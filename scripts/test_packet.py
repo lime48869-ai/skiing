@@ -110,6 +110,41 @@ class PacketTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "重复"):
                 self.packet(2, [first, second])
 
+    def test_portrait_requires_matched_pair_and_separate_resolution(self):
+        self.order["portrait_checks"] = {"B04": "dark-collar"}
+        p = self.packet()
+        self.assertEqual(p["portrait_profile"], "dark-collar")
+        r = self.reviewed(p)
+        report = {
+            "profile": "dark-collar",
+            "version": 1,
+            "human_review_required": True,
+            "source_sha256": p["references"][0]["sha256"],
+            "sha256": r["sha256"],
+            "status": "uncertain",
+            "flags": [],
+            "uncertain": ["侧脸"],
+            "evidence": {},
+        }
+        with self.assertRaises(ValueError):
+            self.packet(1, [r])
+        r.update(portrait=report, manual_resolution="装备已审")
+        with self.assertRaises(ValueError):
+            self.packet(1, [r])
+        r["portrait_resolution"] = "核对可见侧脸与原片，另有同角度参考"
+        self.packet(1, [r])
+        for change in (
+            {"sha256": "other"},
+            {"source_sha256": "other"},
+            {"profile": "visible"},
+            {"status": "check", "uncertain": []},
+        ):
+            with self.assertRaises(ValueError):
+                self.packet(1, [dict(r, portrait={**report, **change})])
+        self.order.update(layout="motion", portrait_checks={"B09": "visible"})
+        with self.assertRaises(ValueError):
+            self.packet()
+
     def test_screening_bound_to_image_and_review(self):
         self.order["screening"] = {"B04": "walk"}
         with self.assertRaises(ValueError):

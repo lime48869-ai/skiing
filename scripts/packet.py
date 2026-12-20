@@ -5,6 +5,8 @@ from hashlib import sha256
 from pathlib import Path
 
 from plan import LAYOUTS, load_cards, select, single_prompt
+from portrait import PROFILES as PORTRAIT_PROFILES
+from portrait import validate_portrait
 from screen import validate_profiles, validate_screen
 
 
@@ -29,6 +31,13 @@ def _prepare(order, accepted, requested, root):
     ids = LAYOUTS[gear, mode].split()
     profiles = order.get("screening", {})
     validate_profiles(profiles, ids)
+    portraits = order.get("portrait_checks", {})
+    cards = load_cards()
+    if not isinstance(portraits, dict) or any(
+        key not in ids or cards[key].action == "滑行" or value not in PORTRAIT_PROFILES
+        for key, value in portraits.items()
+    ):
+        raise ValueError("面部检查仅用于套餐内双眼及下巴可见的非滑行动作")
     sequence = [5, 1, 2, 3, 4, 6, 7, 8, 9]
     i = len(accepted)
     if requested is None:
@@ -61,6 +70,8 @@ def _prepare(order, accepted, requested, root):
               "builder": digest(__file__)}
     if profiles:
         config["screen"] = digest(Path(__file__).with_name("screen.py"))
+    if portraits:
+        config["portrait"] = digest(Path(__file__).with_name("portrait.py"))
     series = sha256(json.dumps(config, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     seen = {item["sha256"] for item in [*refs, *poses.values()]}
     for n, record in enumerate(accepted):
@@ -75,12 +86,13 @@ def _prepare(order, accepted, requested, root):
         seen.add(approved["sha256"])
         code = ids[sequence[n]-1]
         validate_screen(record, code, profiles.get(code))
+        validate_portrait(record, portraits.get(code), refs[0]["sha256"])
         if n == 0:
             refs.append(approved)
     if requested is None:
         return {"status": "records_verified", "series": series, "slots": sequence}
     slot = sequence[i]
-    card = select(load_cards(), gear, [ids[slot-1]], mode == "motion")[0]
+    card = select(cards, gear, [ids[slot-1]], mode == "motion")[0]
     if card.code in poses:
         refs.append(poses[card.code])
     show = order["beauty"]
@@ -95,6 +107,7 @@ def _prepare(order, accepted, requested, root):
     return {"series": series, "slot": slot, "pose": card.code, "references": refs,
             "prompt": prompt, "prompt_sha256": sha256(prompt.encode()).hexdigest(),
             "review_only": card.reject, "screen_profile": profiles.get(card.code),
+            "portrait_profile": portraits.get(card.code),
             "status": "needs_render_and_review"}
 
 
